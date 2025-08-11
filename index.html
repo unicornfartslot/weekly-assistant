@@ -1,0 +1,278 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>My Weekly Assistant</title>
+<meta name="theme-color" content="#0f1115" />
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<style>
+  :root{
+    --bg:#0f1115;
+    --panel:#171a21;
+    --muted:#8a94a6;
+    --text:#e8ecf1;
+    --accent:#4da3ff;
+    --accent-2:#7ce38b;
+    --danger:#ff7a7a;
+    --shadow: 0 10px 30px rgba(0,0,0,.35);
+    --radius: 14px;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%;margin:0;background:var(--bg);color:var(--text);font-family:Inter,system-ui,Segoe UI,Roboto,Helvetica,Arial,sans-serif}
+  .wrap{max-width:1100px;margin:24px auto;padding:0 16px}
+  header{display:flex;gap:12px;align-items:center;justify-content:space-between;margin-bottom:16px}
+  .title{font-size:20px;font-weight:700;letter-spacing:.3px}
+  .controls{display:flex;gap:8px;flex-wrap:wrap}
+  button,.pill{
+    background:var(--panel);border:1px solid #222632;color:var(--text);
+    border-radius:999px;padding:10px 14px;cursor:pointer;box-shadow:var(--shadow);
+  }
+  button:hover{border-color:#2e3442}
+  .pill{display:inline-flex;align-items:center;gap:8px}
+  .pill input{background:transparent;border:none;color:var(--text);width:11ch;outline:none}
+  .grid{display:grid;grid-template-columns:repeat(7,1fr);gap:12px}
+  .day{background:linear-gradient(180deg,#191d25,#141821);border:1px solid #232a38;border-radius:var(--radius);padding:12px;min-height:340px;box-shadow:var(--shadow);display:flex;flex-direction:column}
+  .day header{display:flex;justify-content:space-between;align-items:center;margin:0 0 8px 0}
+  .day h3{margin:0;font-size:14px;letter-spacing:.3px}
+  .date-badge{font-size:12px;color:var(--muted)}
+  .list{display:flex;flex-direction:column;gap:8px;flex:1}
+  .item{display:grid;grid-template-columns:auto 1fr auto;gap:8px;align-items:start;background:#10141c;border:1px solid #222834;border-radius:12px;padding:10px}
+  .item input[type="checkbox"]{transform:scale(1.15);margin-top:2px}
+  .item .meta{font-size:12px;color:var(--muted)}
+  .item .title{font-size:14px}
+  .item .chip{font-size:11px;border:1px solid #2a3140;border-radius:999px;padding:2px 8px;margin-left:6px;color:#cbd5e1}
+  .item .actions{display:flex;gap:6px}
+  .item button{padding:6px 10px}
+  .add{margin-top:8px}
+  .today{outline:2px solid var(--accent);outline-offset:2px}
+  .legend{display:flex;flex-wrap:wrap;gap:6px;margin-top:14px}
+  .legend .chip{background:#10141c;border:1px solid #2a3140;border-radius:999px;padding:6px 10px;font-size:12px}
+  .footer{margin:18px 0 0 0;color:var(--muted);font-size:12px;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
+  a.link{color:var(--accent)}
+  .danger{border-color:#3a2430;background:linear-gradient(180deg,#2a1720,#22141b)}
+  .ghost{opacity:.65}
+  @media (max-width:980px){.grid{grid-template-columns:1fr 1fr}}
+  @media (max-width:620px){.grid{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div class="title">My Weekly Assistant</div>
+      <div class="controls">
+        <button id="prevBtn" aria-label="Previous week">◀ Prev</button>
+        <div class="pill" title="Jump to week (YYYY-MM-DD = Monday)">
+          📅
+          <input id="jumpInput" placeholder="YYYY-MM-DD" />
+          <button id="jumpBtn">Go</button>
+        </div>
+        <button id="todayBtn" aria-label="Jump to current week">Today</button>
+        <button id="printBtn" aria-label="Print or Save to PDF">🖨 Print</button>
+        <button id="clearBtn" class="danger" aria-label="Clear this week">Clear Week</button>
+      </div>
+    </header>
+
+    <div class="legend">
+      <span class="chip">Work</span>
+      <span class="chip">Meal</span>
+      <span class="chip">Spanish</span>
+      <span class="chip">Grades/Organize</span>
+      <span class="chip">Leisure</span>
+      <span class="chip">Secondary Income</span>
+      <span class="chip">Wind Down</span>
+      <span class="chip">Other</span>
+    </div>
+
+    <section id="grid" class="grid" aria-live="polite"></section>
+
+    <div class="footer">
+      <div>Tip: Click “Add” in any day to create a block. Edit by clicking ✎. Drag to reorder with ↑/↓.</div>
+      <div>All data is saved locally in your browser (no account required).</div>
+    </div>
+  </div>
+
+<script>
+(function(){
+  // Register service worker (only when served over HTTPS or localhost)
+  if ('serviceWorker' in navigator && window.location.protocol.startsWith('http')) {
+    navigator.serviceWorker.register('./service-worker.js').catch(console.error);
+  }
+
+  const grid = document.getElementById('grid');
+  const prevBtn = document.getElementById('prevBtn');
+  const todayBtn = document.getElementById('todayBtn');
+  const printBtn = document.getElementById('printBtn');
+  const clearBtn = document.getElementById('clearBtn');
+  const jumpBtn = document.getElementById('jumpBtn');
+  const jumpInput = document.getElementById('jumpInput');
+
+  const msInDay = 24*60*60*1000;
+  const toISODate = d => new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate())).toISOString().slice(0,10);
+  function startOfWeek(d) {
+    const day = (d.getUTCDay()+6)%7; 
+    const monday = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() - day));
+    return monday;
+  }
+  function addDays(d, n){ return new Date(d.getTime() + n*msInDay); }
+
+  const keyFor = (mondayISO) => `assistant.week.${mondayISO}`;
+  function loadWeek(mondayISO){
+    const raw = localStorage.getItem(keyFor(mondayISO));
+    return raw ? JSON.parse(raw) : { days:[[],[],[],[],[],[],[]] };
+  }
+  function saveWeek(mondayISO, data){
+    localStorage.setItem(keyFor(mondayISO), JSON.stringify(data));
+  }
+
+  let monday = startOfWeek(new Date());
+  let week = loadWeek(toISODate(monday));
+
+  function newItem(title="", start="18:00", end="19:00", cat="Other"){
+    return { id: crypto.randomUUID(), title, start, end, cat, done:false };
+  }
+  function editItem(dayIdx, id){
+    const items = week.days[dayIdx];
+    const i = items.findIndex(x=>x.id===id);
+    if(i<0) return;
+    const item = items[i];
+    const title = prompt("Title:", item.title) ?? item.title;
+    const start = prompt("Start time (HH:MM):", item.start) ?? item.start;
+    const end = prompt("End time (HH:MM):", item.end) ?? item.end;
+    const cat = prompt("Category (Work, Meal, Spanish, Grades/Organize, Leisure, Secondary Income, Wind Down, Other):", item.cat) ?? item.cat;
+    items[i] = {...item, title, start, end, cat};
+    saveWeek(toISODate(monday), week); render();
+  }
+  function addItem(dayIdx){
+    const title = prompt("Title:"); if(!title) return;
+    const start = prompt("Start time (HH:MM):","18:00") || "18:00";
+    const end = prompt("End time (HH:MM):","19:00") || "19:00";
+    const cat = prompt("Category (Work, Meal, Spanish, Grades/Organize, Leisure, Secondary Income, Wind Down, Other):","Other") || "Other";
+    week.days[dayIdx].push(newItem(title,start,end,cat));
+    sortDay(dayIdx);
+    saveWeek(toISODate(monday), week); render();
+  }
+  function deleteItem(dayIdx, id){
+    if(!confirm("Delete this block?")) return;
+    week.days[dayIdx] = week.days[dayIdx].filter(x=>x.id!==id);
+    saveWeek(toISODate(monday), week); render();
+  }
+  function toggleDone(dayIdx,id){
+    const items = week.days[dayIdx];
+    const it = items.find(x=>x.id===id); if(!it) return;
+    it.done = !it.done;
+    saveWeek(toISODate(monday), week); render();
+  }
+  function move(dayIdx, id, dir){
+    const items = week.days[dayIdx];
+    const idx = items.findIndex(x=>x.id===id); if(idx<0) return;
+    const j = idx+dir;
+    if(j<0 || j>=items.length) return;
+    const t = items[idx]; items[idx]=items[j]; items[j]=t;
+    saveWeek(toISODate(monday), week); render();
+  }
+  function sortDay(dayIdx){
+    week.days[dayIdx].sort((a,b)=>a.start.localeCompare(b.start));
+  }
+
+  const dayNames = ["Mon","Tue","Wed","Thu","Fri","Sat","Sun"];
+  function render(){
+    grid.innerHTML = "";
+    for(let i=0;i<7;i++){
+      const d = addDays(monday,i);
+      const nice = d.toLocaleDateString(undefined,{month:"short", day:"numeric"});
+      const day = document.createElement('div'); day.className='day';
+      if(new Date().toDateString()===d.toDateString()) day.classList.add('today');
+      day.innerHTML = `
+        <header>
+          <h3>${dayNames[i]}</h3>
+          <div class="date-badge">${nice}</div>
+        </header>
+        <div class="list" id="list-${i}"></div>
+        <div class="add"><button data-day="${i}" class="addBtn">＋ Add</button></div>
+      `;
+      grid.appendChild(day);
+
+      const list = day.querySelector('.list');
+      for(const it of week.days[i]){
+        const row = document.createElement('div'); row.className='item' + (it.done?' ghost':'');
+        row.innerHTML = `
+          <input type="checkbox" ${it.done?'checked':''} data-day="${i}" data-id="${it.id}" class="done">
+          <div>
+            <div class="title">${it.title} <span class="chip">${it.cat}</span></div>
+            <div class="meta">${it.start} – ${it.end}</div>
+          </div>
+          <div class="actions">
+            <button class="up" data-day="${i}" data-id="${it.id}" title="Move up">↑</button>
+            <button class="down" data-day="${i}" data-id="${it.id}" title="Move down">↓</button>
+            <button class="edit" data-day="${i}" data-id="${it.id}" title="Edit">✎</button>
+            <button class="del" data-day="${i}" data-id="${it.id}" title="Delete">🗑</button>
+          </div>
+        `;
+        list.appendChild(row);
+      }
+    }
+    document.querySelectorAll('.addBtn').forEach(b=>b.onclick=()=>addItem(+b.dataset.day));
+    document.querySelectorAll('.del').forEach(b=>b.onclick=()=>deleteItem(+b.dataset.day,b.dataset.id));
+    document.querySelectorAll('.edit').forEach(b=>b.onclick=()=>editItem(+b.dataset.day,b.dataset.id));
+    document.querySelectorAll('.done').forEach(b=>b.onchange=()=>toggleDone(+b.dataset.day,b.dataset.id));
+    document.querySelectorAll('.up').forEach(b=>b.onclick=()=>move(+b.dataset.day,b.dataset.id,-1));
+    document.querySelectorAll('.down').forEach(b=>b.onclick=()=>move(+b.dataset.day,b.dataset.id,1));
+  }
+
+  prevBtn.onclick = ()=>{ monday = new Date(monday.getTime() - 7*24*60*60*1000); week = loadWeek(monday.toISOString().slice(0,10)); render(); };
+  todayBtn.onclick = ()=>{ monday = (function(d){const day=(d.getUTCDay()+6)%7;return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()-day))})(new Date()); week = loadWeek(monday.toISOString().slice(0,10)); render(); };
+  printBtn.onclick = ()=>{ window.print(); };
+  clearBtn.onclick = ()=>{
+    if(!confirm("Clear all items for this week?")) return;
+    week = {days:[[],[],[],[],[],[],[]]}; localStorage.setItem(`assistant.week.${monday.toISOString().slice(0,10)}`, JSON.stringify(week)); render();
+  };
+  jumpBtn.onclick = ()=>{
+    const val = jumpInput.value.trim();
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(val)){ alert("Use YYYY-MM-DD (a Monday)."); return; }
+    const d = new Date(val+"T00:00:00Z");
+    monday = d; week = loadWeek(val); render();
+  };
+
+  // Seed week of 2025-08-11 (Monday-based) if empty
+  function seedIfEmpty() {
+    const seedMonday = new Date("2025-08-11T00:00:00Z");
+    const key = `assistant.week.${seedMonday.toISOString().slice(0,10)}`;
+    const raw = localStorage.getItem(key);
+    let obj = raw ? JSON.parse(raw) : {days:[[],[],[],[],[],[],[]]};
+    const isEmpty = obj.days.every(arr=>arr.length===0);
+    if(isEmpty){
+      obj.days[0].push(
+        {id:crypto.randomUUID(), title:"Morning routine & commute", start:"06:45", end:"07:45", cat:"Other", done:false},
+        {id:crypto.randomUUID(), title:"Work", start:"08:00", end:"16:00", cat:"Work", done:false},
+        {id:crypto.randomUUID(), title:"Dinner (light, gas-free)", start:"16:05", end:"17:00", cat:"Meal", done:false},
+        {id:crypto.randomUUID(), title:"Relaxation (TV/gaming/reading)", start:"17:00", end:"18:30", cat:"Leisure", done:false},
+        {id:crypto.randomUUID(), title:"Organize grades/school files", start:"18:30", end:"19:15", cat:"Grades/Organize", done:false},
+        {id:crypto.randomUUID(), title:"Spanish practice", start:"19:15", end:"20:00", cat:"Spanish", done:false},
+        {id:crypto.randomUUID(), title:"Leisure", start:"20:00", end:"21:00", cat:"Leisure", done:false},
+        {id:crypto.randomUUID(), title:"Wind down", start:"21:00", end:"21:30", cat:"Wind Down", done:false}
+      );
+      obj.days[1].push(
+        {id:crypto.randomUUID(), title:"Morning routine & breakfast", start:"05:30", end:"06:15", cat:"Other", done:false},
+        {id:crypto.randomUUID(), title:"Work", start:"06:30", end:"15:15", cat:"Work", done:false},
+        {id:crypto.randomUUID(), title:"Dinner (light, gas-free)", start:"15:20", end:"16:00", cat:"Meal", done:false},
+        {id:crypto.randomUUID(), title:"Secondary income work session", start:"16:00", end:"17:00", cat:"Secondary Income", done:false},
+        {id:crypto.randomUUID(), title:"Leisure (reading/gaming/TV)", start:"17:00", end:"18:30", cat:"Leisure", done:false},
+        {id:crypto.randomUUID(), title:"Spanish practice (app + listening)", start:"18:30", end:"19:15", cat:"Spanish", done:false},
+        {id:crypto.randomUUID(), title:"Organize grades/school files", start:"19:15", end:"20:00", cat:"Grades/Organize", done:false},
+        {id:crypto.randomUUID(), title:"Soccer highlights or favorite show", start:"20:00", end:"21:00", cat:"Leisure", done:false},
+        {id:crypto.randomUUID(), title:"Wind down", start:"21:00", end:"21:30", cat:"Wind Down", done:false}
+      );
+      localStorage.setItem(key, JSON.stringify(obj));
+    }
+  }
+  seedIfEmpty();
+  render();
+})();
+</script>
+</body>
+</html>
